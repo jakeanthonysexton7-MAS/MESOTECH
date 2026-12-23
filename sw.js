@@ -3,7 +3,7 @@
    - Libraries and fonts from CDNs: cache first (pinned versions never change).
    - Weather data (radar, alerts, forecasts): never cached here, always live.
    - Push: shows Gizmo Watch alerts, louder and stickier for higher levels. */
-const VERSION = 'mesotech-0b3238c5';
+const VERSION = 'mesotech-77d40b86';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/badge-96.png'];
 const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',

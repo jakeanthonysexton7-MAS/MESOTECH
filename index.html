@@ -68,6 +68,8 @@ header{grid-area:top;display:flex;align-items:center;gap:14px;padding:10px 16px;
 
 #map{grid-area:map;background:var(--ink);position:relative}
 .leaflet-container{background:var(--ink);font-family:var(--body)}
+/* drawing layers cover the whole map: only the shapes themselves should catch taps, not the empty space */
+.leaflet-pane > svg, .leaflet-pane > canvas.l2canvas{pointer-events:none}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel-2);color:var(--text);border:1px solid var(--line)}
 .leaflet-popup-content{margin:12px 14px;font-size:13px;max-width:320px}
 .leaflet-control-attribution{background:rgba(8,16,28,.7)!important;color:var(--muted)!important;font-size:10px}
@@ -182,7 +184,7 @@ footer{grid-area:foot;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:cente
 .card .btns .primary{background:var(--gizmo);color:#062019;border-color:var(--gizmo);font-weight:600}
 .checkline{display:flex!important;grid-template-columns:none;align-items:center;gap:8px}
 
-.mapnote{position:absolute;inset:auto 16px 80px 16px;margin:auto;max-width:440px;z-index:960;padding:14px 16px;border-radius:var(--r);background:var(--panel-2);border:1px solid var(--amber);font-size:13.5px}
+.mapnote{position:absolute;inset:auto 16px 80px 16px;margin:auto;max-width:440px;z-index:890;pointer-events:none;padding:14px 16px;border-radius:var(--r);background:var(--panel-2);border:1px solid var(--amber);font-size:13.5px}
 .mapnote b{display:block;font:700 15px var(--display);letter-spacing:.04em;margin-bottom:4px;color:var(--amber)}
 .dim-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) saturate(.4)}
 .nolib{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:var(--ink);z-index:5000}
@@ -244,6 +246,7 @@ footer{grid-area:foot;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:cente
   .console{top:10px;left:10px;width:min(260px,calc(100% - 20px));max-height:calc(100% - var(--sheet-h) - 90px);overflow:auto}
   .console:not([open]){display:none}
   .heads{top:10px;bottom:auto;left:10px;right:10px;max-width:none;grid-template-columns:auto 1fr}
+  .mapnote{inset:auto 10px auto 10px;top:70px}
   .heads .acts{grid-column:1/-1;flex-wrap:wrap}
   .heads .acts button{flex:1;padding:9px 8px}
   .timeline{bottom:calc(var(--sheet-h) + env(safe-area-inset-bottom,0px) + 62px);transition:bottom .25s}
@@ -400,6 +403,7 @@ footer{grid-area:foot;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:cente
         <svg width="44" height="44" viewBox="0 0 40 40" id="gizmoAvatar" aria-hidden="true"></svg>
         <div class="who"><b>GIZMO</b><div id="gzStatus">Storm-watch engine · scanning every 2 min</div></div>
       </div>
+      <div class="empty" id="appErr" hidden style="color:var(--amber);font-size:12px"></div>
       <div><h3>Storm watch</h3><div id="threats" style="display:grid;gap:8px"><div class="empty">Scanning storms near you…</div></div>
         <div class="empty" id="scanStatus" style="font-size:12px;margin-top:8px">Rotation scan starting…</div></div>
       <div class="gw"><h3>Background alerts · Gizmo Watch</h3>
@@ -1203,9 +1207,12 @@ function GIZMOSOURCES(fetchImpl, opts){
 
 const BR = GIZMOBRAIN();
 const SRCS = GIZMOSOURCES((u, i) => fetch(u, i), {get proxy(){ return cfg.server || ''; }});
-const FEEDS = {radar:'Radar', alerts:'NWS alerts', cells:'Storm cells', scan:'Rotation scan', lsr:'Storm reports', watch:'Watches', env:'Tornado ingredients', wx:'Forecast', outlook:'SPC outlook', sat:'Satellite'};
+const FEEDS = {app:'App', radar:'Radar', alerts:'NWS alerts', cells:'Storm cells', scan:'Rotation scan', lsr:'Storm reports', watch:'Watches', env:'Tornado ingredients', wx:'Forecast', outlook:'SPC outlook', sat:'Satellite'};
 const feedState = {};
-function feed(k, st, note){ feedState[k] = {st, note, t:new Date()}; renderFeeds(); }
+window.addEventListener('error', e => { try{ feed('app', 'err', (e.message || 'error') + (e.lineno ? ' (line ' + e.lineno + ')' : '')); }catch(x){} });
+window.addEventListener('unhandledrejection', e => { try{ const m = String(e.reason && e.reason.message || e.reason || ''); if(m && !/abort|cancel/i.test(m)) feed('app', 'err', m); }catch(x){} });
+function feed(k, st, note){ feedState[k] = {st, note, t:new Date()}; renderFeeds();
+  if(k === 'app' && st === 'err'){ const el = document.getElementById('appErr'); if(el){ el.hidden = false; el.textContent = 'App problem: ' + note + '. Send a screenshot of this to get it fixed.'; } } }
 function renderFeeds(){
   $('#feeds').innerHTML = Object.entries(FEEDS).filter(([k])=>feedState[k]).map(([k,n])=>{
     const f = feedState[k]; return `<span title="${esc(f.note||'')}"><i class="dot ${f.st}"></i>${n} ${f.st==='ok'?fmtTime(f.t):f.st==='err'?'unavailable':'…'}</span>`;
@@ -1227,7 +1234,7 @@ $('#headsIco').innerHTML = gizmoSVG('alert');
 // ============================================================
 // MAP
 // ============================================================
-const map = L.map('map', {zoomControl:false, preferCanvas:true, worldCopyJump:true}).setView([37.8,-96], 4);
+const map = L.map('map', {zoomControl:false, preferCanvas:false, worldCopyJump:true}).setView([37.8,-96], 4);
 L.control.zoom({position:'bottomright'}).addTo(map);
 map.createPane('sat').style.zIndex = 300;
 map.createPane('radar').style.zIndex = 350;
@@ -1235,7 +1242,7 @@ map.createPane('outlook').style.zIndex = 380;
 map.createPane('warn').style.zIndex = 420;
 map.createPane('labels').style.zIndex = 450; map.getPane('labels').style.pointerEvents = 'none';
 map.createPane('cells').style.zIndex = 600;
-map.createPane('sites').style.zIndex = 590;
+map.createPane('sites').style.zIndex = 620; // radar-site labels on top so they're always tappable
 // Basemaps: all keyless. Esri dark gray first, then a dimmed OpenStreetMap if Esri is blocked.
 // (CARTO was dropped: it now returns "API KEY REQUIRED" watermark tiles.)
 const BASEMAPS = [
@@ -1994,6 +2001,7 @@ async function loadSites(){
   }
   SITES = list.filter(s=>s.id && isFinite(s.lat));
   if(!SITES.length) return;
+  if(!S.radar && S.lat != null){ const n = nearestSite(S.lat, S.lon); if(n) S.radar = n.id; }
   SITES.forEach(s=>{
     const m = L.marker([s.lat,s.lon], {pane:'sites', keyboard:true, riseOnHover:true,
       icon:L.divIcon({className:'site-icon', html:`<span>${esc(s.id)}</span>`, iconSize:[44,20], iconAnchor:[22,10]})});
@@ -2067,8 +2075,8 @@ function drawWarnings(){
   if(!$('#tWarn').checked || !S.alertsAll) return;
   S.alertsAll.filter(f=>f.geometry).sort((a,b)=>WARN_RANK(a.properties.event)-WARN_RANK(b.properties.event)).forEach(f=>{
     const p = f.properties, c = warnColor(p.event), major = WARN_RANK(p.event)>=4;
-    L.geoJSON(f, {pane:'warn', style:{color:c, weight:major?2.5:1.5, fillColor:c, fillOpacity:major?.18:.08}})
-      .bindPopup(`<b style="color:${c}">${esc(p.event)}</b><br>${esc(p.areaDesc)}<br><span class="mono" style="color:var(--muted)">Until ${esc(new Date(p.expires||p.ends).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'}))}</span><p style="max-height:10em;overflow:auto;white-space:pre-wrap;color:var(--muted)">${esc((p.description||'').slice(0,900))}</p>`)
+    const g = safeGeo(f, {pane:'warn', style:{color:c, weight:major?2.5:1.5, fillColor:c, fillOpacity:major?.18:.08}}); if(!g) return;
+    g.bindPopup(`<b style="color:${c}">${esc(p.event)}</b><br>${esc(p.areaDesc)}<br><span class="mono" style="color:var(--muted)">Until ${esc(new Date(p.expires||p.ends).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'}))}</span><p style="max-height:10em;overflow:auto;white-space:pre-wrap;color:var(--muted)">${esc((p.description||'').slice(0,900))}</p>`)
       .addTo(warnLayer);
   });
 }
@@ -2105,8 +2113,8 @@ function drawOutlook(){
   const feats = S.outlook.features.slice().sort((a,b)=>SPC_ORDER.indexOf(spcLabel(a.properties))-SPC_ORDER.indexOf(spcLabel(b.properties)));
   feats.forEach(f=>{ const l = spcLabel(f.properties); const c = f.properties.fill || (SPC[l]||['#888'])[0];
     if(S.lat!=null && inGeom(S.lon,S.lat,f.geometry) && S.outlookDay===1) S.outlookHere = l;
-    if($('#tOut').checked) L.geoJSON(f, {pane:'outlook', style:{color:f.properties.stroke||c, weight:1.5, fillColor:c, fillOpacity:.28}})
-      .bindTooltip(`Day ${S.outlookDay}: ${(SPC[l]||[,l])[1]} risk`).addTo(outLayer); });
+    const g = $('#tOut').checked ? safeGeo(f, {pane:'outlook', style:{color:f.properties.stroke||c, weight:1.5, fillColor:c, fillOpacity:.28}}) : null;
+    if(g) g.bindTooltip(`Day ${S.outlookDay}: ${(SPC[l]||[,l])[1]} risk`).addTo(outLayer); });
   renderEnv();
 }
 $('#tOut').addEventListener('change', ()=>{ if($('#tOut').checked && !S.outlook) loadOutlook(); else drawOutlook(); });
@@ -2115,6 +2123,9 @@ $('#outDay').addEventListener('change', ()=>{ S.outlook=null; if($('#tOut').chec
 // ============================================================
 // STORM WATCH — Gizmo Brain (the same engine the Gizmo Watch server runs)
 // ============================================================
+// draw one GeoJSON feature without letting a malformed record break everything else
+function safeGeo(f, opts){ try{ if(!f || !f.geometry || !f.geometry.coordinates && f.geometry.type !== 'GeometryCollection') return null;
+  return L.geoJSON({type: 'Feature', geometry: f.geometry, properties: f.properties || {}}, opts); }catch(e){ return null; } }
 let cellLayer = L.layerGroup().addTo(map), rotLayer = L.layerGroup().addTo(map), lsrLayer = L.layerGroup().addTo(map),
     coneLayer = L.layerGroup().addTo(map), watchLayer = L.layerGroup().addTo(map);
 S.hist = store.get('hist', {}); S.leads = store.get('leads', {}); S.rotations = []; S.lsrs = []; S.watchFc = null; S.envB = null; S.analysis = null; S.cells = []; S.threats = [];
@@ -2132,7 +2143,8 @@ async function loadCells(){
   } else { feed('cells', 'err', c.reason && c.reason.message); }
   if(l.status === 'fulfilled'){ S.lsrs = BR.normalizeLSR(l.value); feed('lsr', 'ok', `${S.lsrs.length} reports`); } else feed('lsr', 'err', l.reason && l.reason.message);
   if(w.status === 'fulfilled'){ S.watchFc = w.value; feed('watch', 'ok'); } else feed('watch', 'err', w.reason && w.reason.message);
-  analyze(); drawCells(); drawLSR(); drawWatches(); maybeScan();
+  for(const fn of [analyze, drawCells, drawLSR, drawWatches]){ try{ fn(); }catch(e){ feed('app', 'err', fn.name + ': ' + e.message); } }
+  maybeScan();
 }
 async function loadEnvB(){
   if(S.lat == null) return;
@@ -2195,8 +2207,8 @@ function drawLSR(){
 function drawWatches(){
   watchLayer.clearLayers(); if(!$('#tWarn').checked || !S.watchFc) return;
   for(const f of S.watchFc.features || []){ const p = f.properties || {}, tor = /TOR/i.test(p.type || ''), c = tor ? '#FF3B5C' : '#3B8BFF';
-    L.geoJSON(f, {pane: 'outlook', style: {color: c, weight: p.is_pds ? 3.5 : 2, dashArray: '8 5', fill: true, fillColor: c, fillOpacity: .05}})
-      .bindTooltip(`${p.is_pds ? 'PDS ' : ''}${tor ? 'Tornado' : 'Severe Thunderstorm'} Watch #${esc(p.number)}${p.expire ? ' · until ' + fmtTime(new Date(p.expire)) : ''}`).addTo(watchLayer); }
+    const g = safeGeo(f, {pane: 'outlook', style: {color: c, weight: p.is_pds ? 3.5 : 2, dashArray: '8 5', fill: true, fillColor: c, fillOpacity: .05}}); if(!g) continue;
+    g.bindTooltip(`${p.is_pds ? 'PDS ' : ''}${tor ? 'Tornado' : 'Severe Thunderstorm'} Watch #${esc(p.number)}${p.expire ? ' · until ' + fmtTime(new Date(p.expire)) : ''}`).addTo(watchLayer); }
 }
 function drawRotations(){
   rotLayer.clearLayers(); if(!$('#tCells').checked) return;
@@ -2643,6 +2655,7 @@ async function setLocation(lat, lon, name){
     S.radar = p.properties.radarStation || null;
     const rl = p.properties.relativeLocation?.properties; if(!name && rl){ S.place = `${rl.city}, ${rl.state}`; $('#place').textContent = S.place; store.set('loc', {lat, lon, name:S.place}); }
   }catch(e){ S.radar = S.radar || null; }
+  if(!S.radar && SITES.length){ const n = nearestSite(lat, lon); if(n) S.radar = n.id; }
   updateSiteUI();
   if(S.prod!=='comp' && S.prod!=='none') buildSite(S.prod);
   S.dismissed.clear();
